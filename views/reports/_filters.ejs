@@ -10,6 +10,7 @@
   <label>Vendor<select name="vendor"><option value="">All vendors</option><% vendors.forEach(function(v) { %><option value="<%= v.id %>" <%= f.vendor === v.id ? 'selected' : '' %>><%= v.name %></option><% }) %></select></label>
   <% if (typeof status !== 'undefined') { %>
   <label>Status<select name="status"><option value="">All</option><% ['checked_in','checked_out','auto_closed','blocked'].forEach(function(s) { %><option value="<%= s %>" <%= status === s ? 'selected' : '' %>><%= statusLabel(s) %></option><% }) %></select></label>
+  <label>Vendor review<select name="review"><option value="">All visits</option><option value="1" <%= review === '1' ? 'selected' : '' %>>Made while under review</option><option value="open" <%= review === 'open' ? 'selected' : '' %>>Still under review</option></select></label>
   <% } %>
   <button class="btn primary">Apply</button>
   <span class="spacer"></span>

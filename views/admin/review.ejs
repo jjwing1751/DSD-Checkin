@@ -1,0 +1,65 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head">
+  <div><h1>Vendor review</h1><div class="sub">New vendor companies and new reps waiting for HQ. <%= policy.allowCheckIn ? 'They can check in while they wait; those visits are flagged "under review".' : 'They can\'t check in until approved (Settings).' %></div></div>
+  <div class="btn-row"><a class="btn" href="/reports/visits?review=1">Under-review visits</a><a class="btn" href="/admin/settings">Settings</a></div>
+</div>
+
+<section class="card">
+  <h2>New vendor companies (<%= companies.length %>)</h2>
+  <% if (!companies.length) { %><p class="muted">Nothing waiting.</p><% } %>
+  <% companies.forEach(function(c) { %>
+  <div class="review-item">
+    <div class="row-between">
+      <div><strong><a href="/admin/vendors/<%= c.id %>"><%= c.name %></a></strong><%= c.vendor_number ? ' · #' + c.vendor_number : '' %> · <%= c.email_domains.join(', ') %><br>
+        <span class="muted small">Requested by <%= c.requested_by_email || 'DSD ops' %> · <%= fmtDateTime(c.created_at) %><%= c.categories.length ? ' · ' + c.categories.join(', ') : '' %></span></div>
+      <div class="small right"><%= c.reps %> rep<%= c.reps === 1 ? '' : 's' %> · <%= c.visits %> visit<%= c.visits === 1 ? '' : 's' %> at <%= c.stores %> store<%= c.stores === 1 ? '' : 's' %> while in review<br>
+        Insurance: <%= c.cois_verified ? c.cois_verified + ' verified' : '' %><%= c.cois_verified && c.cois_submitted ? ', ' : '' %><%= c.cois_submitted ? c.cois_submitted + ' to verify' : '' %><%= !c.cois_verified && !c.cois_submitted ? 'none on file' : '' %></div>
+    </div>
+    <% if (c.cois_submitted && !c.cois_verified) { %><p class="small warning-text">Verify its insurance before approving. Once approved, unverified certificates no longer count and its reps would be blocked.</p><% } %>
+    <form method="post" action="/admin/vendors/<%= c.id %>/review" class="inline-form"><%- include('../partials/csrf') %>
+      <button class="btn primary" name="action" value="approve">Approve company</button>
+      <input name="note" placeholder="Note (optional; sent to the vendor if rejecting)">
+      <button class="btn danger" name="action" value="reject">Reject</button>
+      <% if (c.cois_submitted) { %><a class="btn" href="/admin/vendors/<%= c.id %>">Verify insurance</a><% } %>
+    </form>
+  </div>
+  <% }) %>
+</section>
+
+<section class="card">
+  <h2>New reps (<%= people.length %>)</h2>
+  <p class="muted small">Compare the ID photo with the selfie and the name entered. Approved selfies become the photo receivers see at check-in.</p>
+  <% if (!people.length) { %><p class="muted">Nothing waiting.</p><% } %>
+  <% people.forEach(function(p) { %>
+  <div class="review-item">
+    <div class="row-between"><div><strong><a href="/admin/users/<%= p.id %>"><%= p.name %></a></strong> · <%= p.email %><%= p.phone ? ' · ' + p.phone : '' %><br><%= ROLES[p.role] %> · <%= p.company || 'no company' %> <% if (p.company_status === 'pending') { %><span class="pill review">new company</span><% } else if (p.company_status && p.company_status !== 'active') { %><span class="pill warn">company <%= statusLabel(p.company_status) %></span><% } %></div>
+    <span class="muted small right">Submitted <%= fmtDateTime(p.identity_submitted_at) %><br><%= p.visits %> visit<%= p.visits === 1 ? '' : 's' %> while in review<%= p.last_visit ? ' · last ' + fmtDateTime(p.last_visit) : '' %></span></div>
+    <div class="id-compare">
+      <figure><img src="/files/user/<%= p.id %>/id-photo" alt="ID photo"><figcaption>Government ID</figcaption></figure>
+      <figure><img src="/files/user/<%= p.id %>/selfie" alt="Selfie"><figcaption>Selfie</figcaption></figure>
+    </div>
+    <form method="post" action="/admin/users/<%= p.id %>/identity" class="inline-form"><%- include('../partials/csrf') %>
+      <button class="btn primary" name="action" value="approve">Approve</button>
+      <input name="reason" placeholder="Reason if rejecting (sent to the rep)">
+      <button class="btn" name="action" value="reject" title="The rep must submit new photos before checking in again">Ask to retake photos</button>
+      <button class="btn danger" name="action" value="suspend" title="The rep can no longer sign in or check in">Reject and suspend</button>
+    </form>
+  </div>
+  <% }) %>
+</section>
+
+<section class="card flush">
+  <h2>Recent check-ins still under review</h2>
+  <div class="table-wrap">
+  <table class="table compact">
+  <thead><tr><th>When</th><th>Store</th><th>Rep</th><th>Company</th><th>Under review</th><th>Status</th></tr></thead>
+  <tbody>
+  <% recent.forEach(function(v) { %>
+    <tr><td><%= fmtDateTime(v.check_in_at || v.requested_at, v.timezone) %></td><td><a href="/store/<%= v.store_id %>/visits/<%= v.id %>">#<%= v.store_number %></a> <span class="muted"><%= v.store_name %></span></td>
+    <td><%= v.rep %></td><td><%= v.company || 'Visitor' %></td><td class="small"><%= v.review_flags.map(function(f) { return REVIEW_FLAGS[f]; }).join('; ') %></td><td><span class="pill <%= v.status %>"><%= statusLabel(v.status) %></span></td></tr>
+  <% }) %>
+  <% if (!recent.length) { %><tr><td colspan="6" class="muted">None.</td></tr><% } %>
+  </tbody></table>
+  </div>
+</section>
+<%- include('../partials/foot') %>

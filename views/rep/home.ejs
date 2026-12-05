@@ -3,16 +3,18 @@
 
 <% if (user.status === 'pending_identity') { %>
   <div class="flash warning">Verify your identity before your first check-in.<% if (user.identity_reject_reason) { %> Last attempt: <%= user.identity_reject_reason %><% } %> <a class="btn small" href="/rep/identity">Verify now</a></div>
-<% } else if (user.status === 'identity_review') { %>
-  <div class="flash info">Your ID is in review with DSD ops. You'll get an email when you can check in.</div>
 <% } %>
-<% if (company && company.status !== 'active') { %>
-  <div class="flash warning"><%= company.name %> is <strong><%= statusLabel(company.status) %></strong>. Check-in opens once DSD ops approves your company and its insurance.</div>
+<% const companyInReview = company && company.status === 'pending'; %>
+<% if (user.status === 'identity_review' || companyInReview) { %>
+  <div class="flash info"><% if (reviewPolicy.allowCheckIn) { %>Your <%= companyInReview && user.status === 'identity_review' ? 'account and ' + company.name + ' are' : companyInReview ? 'company, ' + company.name + ', is' : 'ID is' %> under review at HQ. You can check in meanwhile; those visits are marked "under review" until HQ approves.<% } else { %>Your <%= companyInReview ? 'company' : 'ID' %> is under review at HQ. You'll get an email when you can check in.<% } %></div>
 <% } %>
-<% if (insurance && !insurance.compliant) { %>
+<% if (company && company.status === 'suspended') { %>
+  <div class="flash warning"><%= company.name %> is <strong>suspended</strong> and can't check in. Contact DSD ops.</div>
+<% } %>
+<% if (insurance && insurance.requirements.some(r => !r.ok) && !(companyInReview && reviewPolicy.allowCheckIn && reviewPolicy.insurance === 'none')) { %>
   <div class="flash <%= insurance.override ? 'info' : 'error' %>">
     Company insurance: <%= insurance.requirements.filter(r => !r.ok).map(r => r.coverage_type).join(', ') %> missing or expired.
-    <%= insurance.override ? 'A temporary override is active until ' + fmtDateTime(insurance.override.expires_at) + '.' : 'Check-ins will be blocked. Ask your company admin to upload a current certificate.' %>
+    <%= insurance.override ? 'A temporary override is active until ' + fmtDateTime(insurance.override.expires_at) + '.' : 'Check-ins will be blocked.' %> <% if (!insurance.override) { %><% if (user.is_vendor_admin) { %><a class="btn small" href="/company">Upload a certificate</a><% } else { %>Ask your company admin to upload a current certificate.<% } %><% } %>
   </div>
 <% } %>
 

@@ -125,6 +125,7 @@ tr.struck, .struck > summary { opacity: .55; }
 .pill.checked_in, .pill.verified, .pill.active, .pill.completed, .pill.confirmed { background: var(--ok-bg); color: var(--ok); }
 .pill.blocked, .pill.rejected, .pill.missed, .pill.denied, .pill.suspended, .pill.removed { background: var(--bad-bg); color: var(--bad); }
 .pill.warn, .pill.pending, .pill.submitted, .pill.moved, .pill.identity_review, .pill.pending_identity, .pill.auto_closed { background: var(--warn-bg); color: var(--warn); }
+.pill.review { background: #ede9fe; color: #5b21b6; }
 .alert-critical { color: var(--bad); } .alert-warning { color: var(--warn); }
 .bar { height: 8px; background: var(--accent); border-radius: 2px; min-width: 1px; }
 .bar-cell { width: 18%; min-width: 100px; }
@@ -204,3 +205,6 @@ body.print { background: #fff; }
 @media (max-width: 600px) { main { padding: 10px 12px 32px; } .card { padding: 12px; } }
 .mt { margin-top: 12px; } .center { text-align: center; }
 .form-grid fieldset:not(.days) { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0 12px; }
+.review-item { border-top: 1px solid var(--line); padding: 10px 0; } .review-item:first-of-type { border-top: 0; }
+.right { text-align: right; }
+.warning-text { color: var(--warn); margin: 4px 0; }

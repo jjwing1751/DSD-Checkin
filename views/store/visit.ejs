@@ -10,11 +10,12 @@
     <dt>Checked out</dt><dd><%= fmtDateTime(v.check_out_at, store.timezone) %></dd>
     <% if (v.approved_by_name) { %><dt>Approved by</dt><dd><%= v.approved_by_name %></dd><% } %>
     <% if (v.override_reason) { %><dt>Override</dt><dd><%= v.override_reason %> (<%= v.override_by_name %>)</dd><% } %>
+    <% if (v.review_flags && v.review_flags.length) { %><dt>Under review</dt><dd><%= v.review_flags.map(function(f) { return REVIEW_FLAGS[f]; }).join('; ') %></dd><% } %>
     <dt>Hard checks</dt><dd><%= v.hard_failures.length ? v.hard_failures.join('; ') : 'Passed' %></dd>
     <dt>Soft checks</dt><dd><%= v.soft_failures.length ? v.soft_failures.join('; ') : 'Passed' %></dd>
     <dt>Insurance at check-in</dt><dd>
       <% const ins = v.insurance_status || {}; %>
-      <%= ins.compliant ? 'Compliant' : (ins.override ? 'Override (' + ins.override.scope + '): ' + ins.override.reason : 'Not compliant') %>
+      <%= ins.waived ? 'Not required while under review' : ins.unverified ? 'Certificate on file, not yet verified' : ins.compliant ? 'Compliant' : (ins.override ? 'Override (' + ins.override.scope + '): ' + ins.override.reason : 'Not compliant') %>
       <% (ins.requirements || []).forEach(function(r) { %><br><span class="small"><%= r.ok ? '✓' : '✗' %> <%= r.coverage_type %><%= r.policy_number ? ' · ' + r.policy_number : '' %><%= r.reason ? ' · ' + r.reason : '' %></span><% }) %>
     </dd>
     <% if (v.work_notes) { %><dt>Rep notes</dt><dd><%= v.work_notes %></dd><% } %>

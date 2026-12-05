@@ -12,6 +12,7 @@ const { ROLES, VISIT_TYPES, COVERAGE_TYPES } = require('../constants');
 const { DEFAULT_WEIGHTS } = require('../metrics');
 const mail = require('../mail');
 const demo = require('../demo');
+const review = require('../review');
 
 const router = express.Router();
 const ops = requireRole('dsd_ops');
@@ -23,6 +24,7 @@ const baseUrl = (req) => (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_
 router.get('/admin', ops, async (req, res) => {
   const counts = await db.one(`SELECT
       (SELECT count(*) FROM users WHERE status = 'identity_review')::int AS identity,
+      (SELECT count(*) FROM visits WHERE cardinality(review_flags) > 0 AND status <> 'blocked' AND requested_at > now() - interval '24 hours')::int AS review_visits_24h,
       (SELECT count(*) FROM insurance_policies WHERE status = 'submitted')::int AS policies,
       (SELECT count(*) FROM credentials WHERE status = 'submitted')::int AS credentials,
       (SELECT count(*) FROM vendor_companies WHERE status = 'pending')::int AS vendors,
@@ -154,7 +156,7 @@ router.post('/admin/vendors', ops, async (req, res) => {
 });
 
 router.get('/admin/vendors/:id', ops, async (req, res) => {
-  const c = await db.one('SELECT * FROM vendor_companies WHERE id = $1', [intParam(req.params.id)]);
+  const c = await db.one(`SELECT c.*, r.name AS reviewed_by_name FROM vendor_companies c LEFT JOIN users r ON r.id = c.reviewed_by WHERE c.id = $1`, [intParam(req.params.id)]);
   if (!c) throw httpError(404, 'Not found');
   const policies = await db.many(`SELECT p.id, p.coverage_type, p.carrier, p.policy_number, p.per_occurrence, p.aggregate, p.additional_insured,
       p.effective_date, p.expiry_date, p.status, p.reject_reason, p.verified_at, (p.doc IS NOT NULL) AS has_doc, u.name AS verified_by_name
@@ -175,12 +177,15 @@ router.post('/admin/vendors/:id', ops, async (req, res) => {
   if (!before) throw httpError(404, 'Not found');
   const b = req.body;
   let after;
-  if (['active', 'suspended', 'pending'].includes(b.status_action)) {
+  if (before.status === 'pending' && ['active', 'suspended'].includes(b.status_action)) {
+    // Decisions on a company under review go through the review module (records who decided, notifies the vendor).
+    after = b.status_action === 'active'
+      ? await review.approveCompany(req, id, { reviewerId: req.user.id })
+      : await review.rejectCompany(req, id, { reviewerId: req.user.id });
+    flash(req, 'success', 'Vendor saved.');
+    return res.redirect(`/admin/vendors/${id}`);
+  } else if (['active', 'suspended', 'pending'].includes(b.status_action)) {
     after = await db.one('UPDATE vendor_companies SET status = $2 WHERE id = $1 RETURNING *', [id, b.status_action]);
-    if (b.status_action === 'active' && before.status === 'pending') {
-      const emails = await alerts.emailsFor({ roles: [], vendorCompanyId: id, vendorAdminsOnly: true });
-      await alerts.raise({ kind: 'vendor_activated', vendorCompanyId: id, audience: ['vendor_admin'], message: `${before.name} is approved for store access.`, dedupeKey: `vact:${id}`, email: emails });
-    }
   } else {
     const domains = csvList(b.email_domains).map((d) => d.toLowerCase().replace(/^@/, ''));
     await validateDomains(domains);
@@ -335,27 +340,35 @@ router.post('/admin/credential-items/:id', ops, async (req, res) => {
   res.redirect('/admin/credentials');
 });
 
-// ---------- Identity review ----------
-router.get('/admin/identity', ops, async (req, res) => {
-  const people = await db.many(`SELECT u.id, u.name, u.email, u.phone, u.role, u.identity_submitted_at, c.name AS company, c.status AS company_status
-      FROM users u LEFT JOIN vendor_companies c ON c.id = u.vendor_company_id WHERE u.status = 'identity_review' ORDER BY u.identity_submitted_at`);
-  res.render('admin/identity', { title: 'Identity review', people });
+// ---------- Vendor review (new reps and new vendor companies) ----------
+router.get('/admin/review', ops, async (req, res) => {
+  const q = await review.queue();
+  res.render('admin/review', { title: 'Vendor review', ...q, policy: await review.policy() });
 });
+router.get('/admin/identity', ops, (req, res) => res.redirect('/admin/review'));
 
 router.post('/admin/users/:id/identity', ops, async (req, res) => {
   const id = intParam(req.params.id);
-  const approve = req.body.action === 'approve';
-  const r = await db.one(
-    approve
-      ? `UPDATE users SET status = 'active', identity_verified_at = now(), identity_verified_by = $2, identity_reject_reason = NULL WHERE id = $1 AND status = 'identity_review' RETURNING id, email, status`
-      : `UPDATE users SET status = 'pending_identity', identity_reject_reason = $3, id_photo = NULL, selfie = NULL WHERE id = $1 AND status = 'identity_review' RETURNING id, email, status`,
-    approve ? [id, req.user.id] : [id, req.user.id, req.body.reason || 'Photos could not be matched. Please retake them.']);
+  const action = req.body.action;
+  const reason = String(req.body.reason || '').trim() || undefined;
+  const r = action === 'approve'
+    ? await review.approveIdentity(req, id, { reviewerId: req.user.id })
+    : await review.rejectIdentity(req, id, { reviewerId: req.user.id, reason, outcome: action === 'suspend' ? 'suspend' : 'retake' });
   if (!r) throw httpError(404, 'Not in review');
-  await audit(req, { action: approve ? 'identity.approved' : 'identity.rejected', entity: 'user', entityId: id, after: r });
-  await alerts.raise({ kind: 'identity_result', userId: id, audience: [], message: approve ? 'Your identity is verified. You can now check in.' : `Identity not verified: ${req.body.reason || ''}`,
-    dedupeKey: `idres:${id}:${Date.now()}`, email: [r.email] });
-  flash(req, 'success', approve ? 'Identity approved.' : 'Identity rejected; the rep was asked to retake photos.');
-  res.redirect('/admin/identity');
+  flash(req, 'success', action === 'approve' ? 'Rep approved.' : action === 'suspend' ? 'Rep rejected and suspended.' : 'Rep asked to retake their ID photos. They can\'t check in until they do.');
+  res.redirect(req.body.back === 'user' ? `/admin/users/${id}` : '/admin/review');
+});
+
+router.post('/admin/vendors/:id/review', ops, async (req, res) => {
+  const id = intParam(req.params.id);
+  const note = String(req.body.note || '').trim() || null;
+  const approve = req.body.action === 'approve';
+  const r = approve
+    ? await review.approveCompany(req, id, { reviewerId: req.user.id, note })
+    : await review.rejectCompany(req, id, { reviewerId: req.user.id, note });
+  if (!r) throw httpError(404, 'Not in review');
+  flash(req, 'success', approve ? `${r.name} approved.` : `${r.name} rejected. Its reps can no longer check in.`);
+  res.redirect(req.body.back === 'vendor' ? `/admin/vendors/${id}` : '/admin/review');
 });
 
 // ---------- Users ----------
@@ -447,6 +460,8 @@ router.post('/admin/settings', ops, async (req, res) => {
   await set('overstay_margin_min', Math.max(0, Number(b.overstay_margin_min) || 30));
   await set('max_company_override_days', Math.max(1, Math.min(90, Number(b.max_company_override_days) || 14)));
   await set('require_location', b.require_location === 'on');
+  await set('under_review_checkin', b.under_review_checkin === 'on');
+  await set('under_review_insurance', ['verified', 'submitted', 'none'].includes(b.under_review_insurance) ? b.under_review_insurance : 'submitted');
   await set('service_score_weights', {
     frequency: Number(b.w_frequency) || 0, on_time: Number(b.w_on_time) || 0, dwell: Number(b.w_dwell) || 0, coverage: Number(b.w_coverage) || 0,
   });

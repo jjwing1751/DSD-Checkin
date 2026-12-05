@@ -1,5 +1,6 @@
 // Credential, insurance and location checks run at every check-in.
 const db = require('./db');
+const review = require('./review');
 
 function haversineMeters(lat1, lng1, lat2, lng2) {
   const R = 6371000;
@@ -44,17 +45,19 @@ async function activeCompanyOverride(companyId) {
 }
 
 // Returns { ok, requirements: [{coverage_type, ok, reason, policy_id}], override }
-async function evaluateInsurance(company, visitType, onDate) {
+// includeSubmitted: also count certificates uploaded but not yet verified by DSD ops (companies under review only).
+async function evaluateInsurance(company, visitType, onDate, { includeSubmitted = false } = {}) {
   const reqs = await applicableRequirements(company, visitType);
   const policies = await db.many(
-    `SELECT id, coverage_type, carrier, policy_number, per_occurrence, aggregate, additional_insured, effective_date, expiry_date
+    `SELECT id, coverage_type, carrier, policy_number, per_occurrence, aggregate, additional_insured, effective_date, expiry_date, status
        FROM insurance_policies
-      WHERE vendor_company_id = $1 AND status = 'verified' AND effective_date <= $2 AND expiry_date >= $2`,
-    [company.id, onDate]
+      WHERE vendor_company_id = $1 AND (status = 'verified' OR ($3 AND status = 'submitted')) AND effective_date <= $2 AND expiry_date >= $2
+      ORDER BY status = 'verified' DESC`,
+    [company.id, onDate, includeSubmitted]
   );
   const results = reqs.map((req) => {
     const candidates = policies.filter((p) => p.coverage_type === req.coverage_type);
-    if (!candidates.length) return { coverage_type: req.coverage_type, ok: false, reason: 'No verified policy in force' };
+    if (!candidates.length) return { coverage_type: req.coverage_type, ok: false, reason: includeSubmitted ? 'No policy on file' : 'No verified policy in force' };
     const good = candidates.find(
       (p) =>
         (req.min_per_occurrence == null || (p.per_occurrence || 0) >= req.min_per_occurrence) &&
@@ -62,7 +65,9 @@ async function evaluateInsurance(company, visitType, onDate) {
         (!req.require_additional_insured || p.additional_insured)
     );
     if (!good) return { coverage_type: req.coverage_type, ok: false, reason: 'Policy limits or additional-insured wording below requirement' };
-    return { coverage_type: req.coverage_type, ok: true, policy_id: good.id, policy_number: good.policy_number, expires: good.expiry_date };
+    const out = { coverage_type: req.coverage_type, ok: true, policy_id: good.id, policy_number: good.policy_number, expires: good.expiry_date };
+    if (good.status === 'submitted') out.unverified = true;
+    return out;
   });
   const allOk = results.every((r) => r.ok);
   let override = null;
@@ -70,7 +75,8 @@ async function evaluateInsurance(company, visitType, onDate) {
     const o = await activeCompanyOverride(company.id);
     if (o) override = { scope: 'company', id: o.id, reason: o.reason, approved_by: o.approved_by_name || o.approved_by_email, expires_at: o.expires_at };
   }
-  return { ok: allOk || Boolean(override), compliant: allOk, requirements: results, override, checked_on: onDate };
+  const unverified = results.some((r) => r.unverified);
+  return { ok: allOk || Boolean(override), compliant: allOk && !unverified, unverified, requirements: results, override, checked_on: onDate };
 }
 
 // Returns [{credential_type_id, name, enforcement, holder, ok, reason}]
@@ -109,17 +115,28 @@ async function evaluateCredentials(user, company, visitType, onDate) {
 async function evaluateCheckIn({ user, company, store, visitType, lat, lng, accuracy }) {
   const hard = [];
   const soft = [];
+  const reviewFlags = []; // what is still under HQ review; the visit goes ahead but is flagged
   const today = await storeToday(store);
+  const rp = await review.policy();
 
-  if (user.status !== 'active') hard.push('Identity not verified or account not active');
+  if (review.userUnderReview(user) && rp.allowCheckIn) reviewFlags.push('identity');
+  else if (user.status !== 'active') hard.push('Identity not verified or account not active');
 
   let insurance = { ok: true, compliant: true, requirements: [], override: null, checked_on: today };
   if (company) {
-    if (company.status !== 'active') hard.push(`Vendor company is ${company.status}`);
-    insurance = await evaluateInsurance(company, visitType, today);
+    const companyInReview = review.companyUnderReview(company) && rp.allowCheckIn;
+    if (companyInReview) reviewFlags.push('company');
+    else if (company.status !== 'active') hard.push(`Vendor company is ${company.status}`);
+    insurance = await evaluateInsurance(company, visitType, today, { includeSubmitted: companyInReview && rp.insurance !== 'verified' });
+    if (companyInReview && insurance.unverified) reviewFlags.push('insurance');
     if (!insurance.ok) {
       const missing = insurance.requirements.filter((r) => !r.ok).map((r) => r.coverage_type);
-      hard.push(`Insurance: ${missing.join(', ')}`);
+      if (companyInReview && rp.insurance === 'none') {
+        insurance.waived = 'under_review';
+        if (!reviewFlags.includes('insurance')) reviewFlags.push('insurance');
+      } else {
+        hard.push(`Insurance: ${missing.join(', ')}`);
+      }
     }
   }
 
@@ -145,7 +162,7 @@ async function evaluateCheckIn({ user, company, store, visitType, lat, lng, accu
     (requireLocation ? hard : soft).push(msg);
   }
 
-  return { hard, soft, insurance, credentials, location, today };
+  return { hard, soft, reviewFlags, insurance, credentials, location, today };
 }
 
 module.exports = { evaluateCheckIn, evaluateInsurance, evaluateCredentials, haversineMeters, storeToday, getSetting, activeCompanyOverride };

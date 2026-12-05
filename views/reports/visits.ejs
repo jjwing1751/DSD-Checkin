@@ -1,6 +1,7 @@
 <%- include('../partials/head', { wide: true }) %>
 <%
-  const base = { from: f.from, to: f.to, store: f.store || '', vendor: f.vendor || '', region: f.region || '', status: status || '' };
+  const base = { from: f.from, to: f.to, store: f.store || '', vendor: f.vendor || '', region: f.region || '', status: status || '', review: review || '' };
+  const REVIEW_STATE = { in_review: 'Under review', approved: 'Reviewed: approved', rejected: 'Reviewed: rejected' };
   const qs = function(o) { const p = Object.assign({}, base, o); Object.keys(p).forEach(function(k) { if (!p[k]) delete p[k]; }); return new URLSearchParams(p).toString(); };
 %>
 <div class="page-head">
@@ -23,7 +24,7 @@
   <td class="num"><%= v.check_in_at ? fmtTime(v.check_in_at, v.timezone) : fmtTime(v.requested_at, v.timezone) %></td>
   <td class="num"><%= fmtTime(v.check_out_at, v.timezone) %></td>
   <td class="num"><%= v.dwell_min == null ? '' : v.dwell_min + 'm' %></td>
-  <td><span class="pill <%= v.status %>"><%= statusLabel(v.status) %></span></td>
+  <td><span class="pill <%= v.status %>"><%= statusLabel(v.status) %></span><% if (v.review_state && v.status !== 'blocked') { %> <span class="pill <%= v.review_state === 'in_review' ? 'review' : v.review_state === 'rejected' ? 'rejected' : '' %>" title="<%= v.review_flags.map(function(x) { return REVIEW_FLAGS[x]; }).join('; ') %>"><%= REVIEW_STATE[v.review_state] %></span><% } %></td>
   <td class="small"><%= [].concat(v.hard_failures, v.soft_failures).join('; ') %></td>
 </tr>
 <% }) %>

@@ -196,7 +196,7 @@ test('lapsed insurance blocks check-in until DSD ops sets a company override', a
   await c.post(`/visit/${v2.id}/checkout`, {}, { multipart: true });
 });
 
-test('new rep with unknown company domain self-enrolls, verifies identity, and is blocked until company is approved', async () => {
+test('new rep with unknown company domain self-enrolls, verifies identity, and checks in while under HQ review', async () => {
   const { c, r } = await repLogin('alex@newbakery.example');
   assert.equal(r.location, '/enroll');
   await c.get('/enroll');
@@ -207,32 +207,112 @@ test('new rep with unknown company domain self-enrolls, verifies identity, and i
   assert.deepEqual(company.email_domains, ['newbakery.example']);
   const u = await db.one(`SELECT * FROM users WHERE email = 'alex@newbakery.example'`);
   assert.equal(u.is_vendor_admin, true);
+  const s = await store('101');
 
+  // Before submitting an ID, scanning the poster sends the rep to identity verification.
+  assert.equal((await c.get(`/s/${s.qr_token}`)).location, '/rep/identity');
   await c.get('/rep/identity');
   const idr = await c.post('/rep/identity', { id_photo: png(), selfie: png() }, { multipart: true });
   assert.equal(idr.status, 302);
   assert.equal((await db.one('SELECT status FROM users WHERE id = $1', [u.id])).status, 'identity_review');
 
-  const ops = await staffLogin('ops@demo.example');
-  const q = await ops.get('/admin/identity');
-  assert.match(q.text, /Alex Baker/);
-  assert.equal((await ops.get(`/files/user/${u.id}/id-photo`)).status, 200);
-  await ops.post(`/admin/users/${u.id}/identity`, { action: 'approve' });
-  assert.equal((await db.one('SELECT status FROM users WHERE id = $1', [u.id])).status, 'active');
+  // No insurance on file yet: still blocked (default: an uploaded certificate is enough while under review).
+  await c.get(`/s/${s.qr_token}`);
+  await c.follow(await c.post(`/s/${s.qr_token}/checkin`, { visit_type: 'delivery', lat: String(s.lat), lng: String(s.lng) }));
+  let v = await db.one('SELECT * FROM visits WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [u.id]);
+  assert.equal(v.status, 'blocked');
+  assert.ok(v.hard_failures.every((f) => f.startsWith('Insurance')), v.hard_failures.join());
+  assert.match((await c.get('/rep')).text, /Upload a certificate/);
 
-  // Receivers cannot view ID images.
+  // The company admin uploads certificates (not yet verified), then checks in at once, flagged "under review".
+  for (const [type, extra] of [['Commercial general liability', { aggregate: '2000000', additional_insured: 'on' }], ['Commercial auto liability', {}]]) {
+    await c.get('/company');
+    const up = await c.post('/company/policies', { coverage_type: type, carrier: 'Acme', policy_number: 'P-' + type.length, per_occurrence: '1000000',
+      effective_date: '2026-01-01', expiry_date: '2099-01-01', doc: png(), ...extra }, { multipart: true });
+    assert.equal(up.status, 302, up.text.slice(0, 300));
+  }
+  await c.get(`/s/${s.qr_token}`);
+  const pass = await c.follow(await c.post(`/s/${s.qr_token}/checkin`, { visit_type: 'delivery', lat: String(s.lat), lng: String(s.lng) }));
+  assert.match(pass.text, /CHECKED IN/);
+  assert.match(pass.text, /Under review/);
+  v = await db.one('SELECT * FROM visits WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [u.id]);
+  assert.equal(v.status, 'checked_in');
+  assert.deepEqual(v.review_flags, ['identity', 'company', 'insurance']);
+  assert.deepEqual(v.hard_failures, []);
+  assert.ok(await db.one(`SELECT 1 FROM alerts WHERE kind = 'under_review_checkin' AND visit_id = $1`, [v.id]));
+
+  // The store sees it, and HQ sees it in the review queue, the visit log and the roll-ups.
   const rc = await staffLogin('receiver101@demo.example');
-  assert.equal((await rc.get(`/files/user/${u.id}/id-photo`)).status, 403);
+  assert.match((await rc.get(`/store/${s.id}`)).text, /under review at HQ/);
+  assert.equal((await rc.get(`/files/user/${u.id}/id-photo`)).status, 403); // receivers cannot view ID images
+  const ops = await staffLogin('ops@demo.example');
+  const q = await ops.get('/admin/review');
+  assert.match(q.text, /Alex Baker/);
+  assert.match(q.text, /New Bakery LLC/);
+  assert.equal((await ops.get(`/files/user/${u.id}/id-photo`)).status, 200);
+  assert.match((await ops.get('/reports/visits?review=open')).text, /Alex Baker/);
+  assert.doesNotMatch((await ops.get('/reports/visits?review=open')).text, /Pat Driver/);
+  assert.ok((await ops.get('/reports')).text.includes('Check-ins by vendors under review'));
+  assert.match((await ops.get('/reports/visits?review=1&format=csv')).text, /New vendor company not yet approved/);
+  await c.get(`/visit/${v.id}`);
+  await c.post(`/visit/${v.id}/checkout`, {}, { multipart: true });
 
+  // HQ verifies the insurance, approves the rep and the company; the next visit is not flagged.
+  for (const p of await db.many(`SELECT id FROM insurance_policies WHERE vendor_company_id = $1`, [company.id])) {
+    await ops.get(`/admin/vendors/${company.id}`);
+    await ops.post(`/admin/policies/${p.id}`, { action: 'verify' });
+  }
+  await ops.get('/admin/review');
+  await ops.post(`/admin/users/${u.id}/identity`, { action: 'approve' });
+  await ops.post(`/admin/vendors/${company.id}/review`, { action: 'approve' });
+  const after = await db.one('SELECT status, reviewed_by, review_method FROM vendor_companies WHERE id = $1', [company.id]);
+  assert.equal(after.status, 'active');
+  assert.equal(after.review_method, 'manual');
+  assert.ok(after.reviewed_by);
+  assert.equal((await db.one('SELECT status, identity_review_method FROM users WHERE id = $1', [u.id])).identity_review_method, 'manual');
+  await c.get(`/s/${s.qr_token}`);
+  await c.follow(await c.post(`/s/${s.qr_token}/checkin`, { visit_type: 'delivery', lat: String(s.lat), lng: String(s.lng) }));
+  const v2 = await db.one('SELECT * FROM visits WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [u.id]);
+  assert.equal(v2.status, 'checked_in');
+  assert.deepEqual(v2.review_flags, []);
+  // The earlier visit keeps its flag, now shown as reviewed.
+  assert.match((await ops.get('/reports/visits?review=1')).text, /Reviewed: approved/);
+  await c.get(`/visit/${v2.id}`);
+  await c.post(`/visit/${v2.id}/checkout`, {}, { multipart: true });
+});
+
+test('a rep HQ rejects can no longer check in; with the setting off, new vendors are blocked until approved', async () => {
   const s = await store('101');
+  const { c } = await repLogin('robin@prairiesnacks.example');
+  await c.get('/enroll');
+  await c.post('/enroll', { name: 'Robin New', phone: '555', role: 'rep' });
+  await c.get('/rep/identity');
+  await c.post('/rep/identity', { id_photo: png(), selfie: png() }, { multipart: true });
+  const u = await db.one(`SELECT * FROM users WHERE email = 'robin@prairiesnacks.example'`);
+
+  // Existing (approved) company, new rep: only the rep's identity is under review.
   await c.get(`/s/${s.qr_token}`);
   await c.follow(await c.post(`/s/${s.qr_token}/checkin`, { visit_type: 'delivery', lat: String(s.lat), lng: String(s.lng) }));
   const v = await db.one('SELECT * FROM visits WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [u.id]);
-  assert.equal(v.status, 'blocked');
-  assert.ok(v.hard_failures.includes('Vendor company is pending'));
-  // Blocked attempts show in the HQ visit log.
-  const ops2 = await staffLogin('ops@demo.example');
-  assert.match((await ops2.get('/reports/visits?status=blocked')).text, /Alex Baker/);
+  assert.equal(v.status, 'checked_in');
+  assert.deepEqual(v.review_flags, ['identity']);
+  await c.get(`/visit/${v.id}`);
+  await c.post(`/visit/${v.id}/checkout`, {}, { multipart: true });
+
+  // Setting off: an under-review rep is blocked like before.
+  await db.q(`UPDATE settings SET value = 'false' WHERE key = 'under_review_checkin'`);
+  await c.get(`/s/${s.qr_token}`);
+  await c.follow(await c.post(`/s/${s.qr_token}/checkin`, { visit_type: 'delivery', lat: String(s.lat), lng: String(s.lng) }));
+  assert.equal((await db.one('SELECT status FROM visits WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [u.id])).status, 'blocked');
+  await db.q(`UPDATE settings SET value = 'true' WHERE key = 'under_review_checkin'`);
+
+  // HQ rejects and suspends: blocked, and the earlier visit shows as rejected.
+  const ops = await staffLogin('ops@demo.example');
+  await ops.get('/admin/review');
+  await ops.post(`/admin/users/${u.id}/identity`, { action: 'suspend', reason: 'Not one of our reps' });
+  assert.equal((await db.one('SELECT status FROM users WHERE id = $1', [u.id])).status, 'suspended');
+  assert.match((await ops.get('/reports/visits?review=1')).text, /Reviewed: rejected/);
+  assert.notEqual((await repLogin('robin@prairiesnacks.example')).r.status, 200);
 });
 
 test('audit log is append-only', async () => {
@@ -278,7 +358,7 @@ test('every staff page renders', async () => {
   const u = await db.one(`SELECT id FROM users LIMIT 1`);
   const v = await db.one(`SELECT id FROM visits WHERE store_id = $1 LIMIT 1`, [s.id]);
   for (const url of ['/admin', '/admin/stores', `/admin/stores/${s.id}`, `/admin/stores/${s.id}/poster`, '/admin/posters', '/admin/posters?stores=test', '/admin/vendors', `/admin/vendors/${vendor.id}`,
-    '/admin/insurance', '/admin/credentials', '/admin/identity', '/admin/users', `/admin/users/${u.id}`, '/admin/settings', '/admin/audit',
+    '/admin/insurance', '/admin/credentials', '/admin/review', '/admin/users', `/admin/users/${u.id}`, '/admin/settings', '/admin/audit',
     '/admin/audit?format=csv', '/reports', '/reports?group=month', '/reports?group=store', '/reports?group=store_day', '/reports?group=store_month', '/reports?group=vendor', '/reports?group=store_day&format=csv', '/reports/visits', '/reports/visits?format=csv', '/stores', `/store/${s.id}`, `/store/${s.id}/history`, `/store/${s.id}/history?format=csv`,
     `/store/${s.id}/visits/${v.id}`, '/merchant', `/merchant/agreements/${agr.id}`, '/merchant/compliance', '/merchant/compliance?format=csv']) {
     const r = await ops.get(url);
@@ -307,7 +387,11 @@ test('test data loads, feeds the reports, and removes cleanly', async () => {
   const load = await ops.post('/admin/demo', { action: 'load' });
   assert.equal(load.status, 302);
   const vendors = await db.one('SELECT count(*)::int AS n FROM vendor_companies WHERE is_demo');
-  assert.equal(vendors.n, 20);
+  assert.equal(vendors.n, 21); // 20 approved + 1 new vendor under review
+  assert.equal((await db.one(`SELECT count(*)::int AS n FROM visits WHERE cardinality(review_flags) > 0`)).n >= 8, true);
+  const rq = await ops.get('/admin/review');
+  assert.match(rq.text, /Windy City Kombucha/);
+  assert.match(rq.text, /Sky Larsen/);
   const visits = await db.one('SELECT count(*)::int AS n FROM visits v JOIN stores s ON s.id = v.store_id WHERE s.is_demo');
   assert.ok(visits.n > 3000, `visits: ${visits.n}`);
 
