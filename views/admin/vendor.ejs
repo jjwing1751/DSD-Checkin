@@ -1,10 +1,22 @@
 <%- include('../partials/head', { wide: true }) %>
 <p><a href="/admin/vendors">← Vendors</a></p>
 <h1><%= c.name %> <span class="pill <%= c.status %>"><%= statusLabel(c.status) %></span></h1>
+<% if (c.status === 'pending') { %>
+<section class="card attention">
+  <p><strong>New vendor, under review.</strong> Requested by <%= c.requested_by_email || 'DSD ops' %> on <%= fmtDateTime(c.created_at) %>. Its reps can check in meanwhile; their visits are flagged "under review" in reports.</p>
+  <form method="post" action="/admin/vendors/<%= c.id %>/review" class="inline-form"><%- include('../partials/csrf') %><input type="hidden" name="back" value="vendor">
+    <input name="note" placeholder="Note (optional; sent to the vendor if rejecting)">
+    <button class="btn primary" name="action" value="approve">Approve company</button>
+    <button class="btn danger" name="action" value="reject">Reject</button>
+  </form>
+</section>
+<% } else { %>
 <form method="post" action="/admin/vendors/<%= c.id %>" class="btn-row"><%- include('../partials/csrf') %>
   <% if (c.status !== 'active') { %><button class="btn primary" name="status_action" value="active">Activate company</button><% } %>
   <% if (c.status !== 'suspended') { %><button class="btn danger" name="status_action" value="suspended">Suspend company</button><% } %>
 </form>
+<% if (c.reviewed_at) { %><p class="muted small">Reviewed <%= fmtDateTime(c.reviewed_at) %><%= c.reviewed_by_name ? ' by ' + c.reviewed_by_name : '' %><%= c.review_method === 'auto' ? ' (automatic)' : '' %><%= c.review_note ? ' · ' + c.review_note : '' %></p><% } %>
+<% } %>
 
 <section class="card">
   <h2>Insurance check by visit type (today)</h2>

@@ -43,6 +43,13 @@ const COVERAGE_TYPES = [
   'Umbrella or excess liability',
 ];
 
+// What can still be under HQ review when a new vendor checks in (stored on visits.review_flags).
+const REVIEW_FLAGS = {
+  identity: 'Rep ID not yet verified',
+  company: 'New vendor company not yet approved',
+  insurance: 'Insurance not yet verified',
+};
+
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-module.exports = { VISIT_TYPES, ROLES, VENDOR_ROLES, STORE_ROLES, HQ_ROLES, WORK_TYPES, COVERAGE_TYPES, DAYS };
+module.exports = { REVIEW_FLAGS, VISIT_TYPES, ROLES, VENDOR_ROLES, STORE_ROLES, HQ_ROLES, WORK_TYPES, COVERAGE_TYPES, DAYS };

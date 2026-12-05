@@ -3,7 +3,7 @@
 <section class="card">
   <h2>Test data</h2>
   <% if (hasDemo) { %>
-    <p>Test data is loaded: 8 stores (D101 to D302), 20 vendor companies, their reps, and 90 days of check-ins. Everything test is marked and can be removed in one step.</p>
+    <p>Test data is loaded: 8 stores (D101 to D302), 20 vendor companies, their reps, and 90 days of check-ins, plus a new vendor and a new rep waiting in Vendor review. Everything test is marked and can be removed in one step.</p>
     <div class="btn-row">
       <form method="post" action="/admin/demo"><%- include('../partials/csrf') %><input type="hidden" name="action" value="reload"><button class="btn">Reload with fresh dates</button></form>
       <a class="btn" href="/admin/posters?stores=test">Print test store QR posters</a>
@@ -19,6 +19,15 @@
   <label>Overstay alert after expected out + (minutes)<input type="number" name="overstay_margin_min" min="0" value="<%= settings.overstay_margin_min %>"></label>
   <label>Max company insurance override (days)<input type="number" name="max_company_override_days" min="1" max="90" value="<%= settings.max_company_override_days %>"></label>
   <label class="check"><input type="checkbox" name="require_location" <%= settings.require_location ? 'checked' : '' %>> Block check-in when the phone isn't inside the store geofence (otherwise the visit is recorded with a warning)</label>
+  <fieldset><legend>New vendors under HQ review</legend>
+    <label class="check"><input type="checkbox" name="under_review_checkin" <%= settings.under_review_checkin !== false ? 'checked' : '' %>> Let new reps and new vendor companies check in while HQ reviews them (visits are flagged "under review"). Reps still submit an ID photo and selfie before their first check-in.</label>
+    <label>Insurance for a company under review<select name="under_review_insurance">
+      <% const uri = settings.under_review_insurance || 'submitted'; %>
+      <option value="verified" <%= uri === 'verified' ? 'selected' : '' %>>Must be verified by DSD ops before check-in</option>
+      <option value="submitted" <%= uri === 'submitted' ? 'selected' : '' %>>A certificate uploaded and meeting the limits is enough until verified</option>
+      <option value="none" <%= uri === 'none' ? 'selected' : '' %>>Not required until the company is approved</option>
+    </select></label>
+  </fieldset>
   <fieldset><legend>Service Score weights</legend>
     <label>Frequency<input type="number" name="w_frequency" value="<%= weights.frequency %>"></label>
     <label>On time<input type="number" name="w_on_time" value="<%= weights.on_time %>"></label>
