@@ -11,5 +11,5 @@ ALTER TABLE users ADD COLUMN identity_review_method text CHECK (identity_review_
 
 INSERT INTO settings(key, value) VALUES
   ('under_review_checkin', 'true'),          -- let new reps / companies check in while under review
-  ('under_review_insurance', '"submitted"')  -- verified | submitted | none: what insurance a company under review needs
+  ('under_review_insurance', '"none"')        -- verified | submitted | none: what insurance a company under review needs
 ON CONFLICT (key) DO NOTHING;

@@ -196,7 +196,7 @@ test('lapsed insurance blocks check-in until DSD ops sets a company override', a
   await c.post(`/visit/${v2.id}/checkout`, {}, { multipart: true });
 });
 
-test('new rep with unknown company domain self-enrolls, verifies identity, and checks in while under HQ review', async () => {
+test('new rep with unknown company domain self-enrolls, verifies identity, and checks in while under HQ review (no insurance needed until approved)', async () => {
   const { c, r } = await repLogin('alex@newbakery.example');
   assert.equal(r.location, '/enroll');
   await c.get('/enroll');
@@ -216,28 +216,15 @@ test('new rep with unknown company domain self-enrolls, verifies identity, and c
   assert.equal(idr.status, 302);
   assert.equal((await db.one('SELECT status FROM users WHERE id = $1', [u.id])).status, 'identity_review');
 
-  // No insurance on file yet: still blocked (default: an uploaded certificate is enough while under review).
-  await c.get(`/s/${s.qr_token}`);
-  await c.follow(await c.post(`/s/${s.qr_token}/checkin`, { visit_type: 'delivery', lat: String(s.lat), lng: String(s.lng) }));
-  let v = await db.one('SELECT * FROM visits WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [u.id]);
-  assert.equal(v.status, 'blocked');
-  assert.ok(v.hard_failures.every((f) => f.startsWith('Insurance')), v.hard_failures.join());
-  assert.match((await c.get('/rep')).text, /Upload a certificate/);
-
-  // The company admin uploads certificates (not yet verified), then checks in at once, flagged "under review".
-  for (const [type, extra] of [['Commercial general liability', { aggregate: '2000000', additional_insured: 'on' }], ['Commercial auto liability', {}]]) {
-    await c.get('/company');
-    const up = await c.post('/company/policies', { coverage_type: type, carrier: 'Acme', policy_number: 'P-' + type.length, per_occurrence: '1000000',
-      effective_date: '2026-01-01', expiry_date: '2099-01-01', doc: png(), ...extra }, { multipart: true });
-    assert.equal(up.status, 302, up.text.slice(0, 300));
-  }
+  // No insurance on file: by default a company under review checks in anyway, flagged for HQ.
   await c.get(`/s/${s.qr_token}`);
   const pass = await c.follow(await c.post(`/s/${s.qr_token}/checkin`, { visit_type: 'delivery', lat: String(s.lat), lng: String(s.lng) }));
   assert.match(pass.text, /CHECKED IN/);
   assert.match(pass.text, /Under review/);
-  v = await db.one('SELECT * FROM visits WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [u.id]);
+  let v = await db.one('SELECT * FROM visits WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [u.id]);
   assert.equal(v.status, 'checked_in');
   assert.deepEqual(v.review_flags, ['identity', 'company', 'insurance']);
+  assert.equal(v.insurance_status.waived, 'under_review');
   assert.deepEqual(v.hard_failures, []);
   assert.ok(await db.one(`SELECT 1 FROM alerts WHERE kind = 'under_review_checkin' AND visit_id = $1`, [v.id]));
 
@@ -257,7 +244,13 @@ test('new rep with unknown company domain self-enrolls, verifies identity, and c
   await c.get(`/visit/${v.id}`);
   await c.post(`/visit/${v.id}/checkout`, {}, { multipart: true });
 
-  // HQ verifies the insurance, approves the rep and the company; the next visit is not flagged.
+  // The company admin uploads certificates; HQ verifies them, approves the rep and the company; the next visit is not flagged.
+  for (const [type, extra] of [['Commercial general liability', { aggregate: '2000000', additional_insured: 'on' }], ['Commercial auto liability', {}]]) {
+    await c.get('/company');
+    const up = await c.post('/company/policies', { coverage_type: type, carrier: 'Acme', policy_number: 'P-' + type.length, per_occurrence: '1000000',
+      effective_date: '2026-01-01', expiry_date: '2099-01-01', doc: png(), ...extra }, { multipart: true });
+    assert.equal(up.status, 302, up.text.slice(0, 300));
+  }
   for (const p of await db.many(`SELECT id FROM insurance_policies WHERE vendor_company_id = $1`, [company.id])) {
     await ops.get(`/admin/vendors/${company.id}`);
     await ops.post(`/admin/policies/${p.id}`, { action: 'verify' });

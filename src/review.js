@@ -20,8 +20,8 @@ async function setting(key, fallback) {
 
 async function policy() {
   const allow = (await setting('under_review_checkin', true)) !== false;
-  const ins = await setting('under_review_insurance', 'submitted');
-  return { allowCheckIn: allow, insurance: ['verified', 'submitted', 'none'].includes(ins) ? ins : 'submitted' };
+  const ins = await setting('under_review_insurance', 'none');
+  return { allowCheckIn: allow, insurance: ['verified', 'submitted', 'none'].includes(ins) ? ins : 'none' };
 }
 
 const userUnderReview = (u) => u.status === 'identity_review';

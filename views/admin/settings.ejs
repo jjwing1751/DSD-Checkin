@@ -22,7 +22,7 @@
   <fieldset><legend>New vendors under HQ review</legend>
     <label class="check"><input type="checkbox" name="under_review_checkin" <%= settings.under_review_checkin !== false ? 'checked' : '' %>> Let new reps and new vendor companies check in while HQ reviews them (visits are flagged "under review"). Reps still submit an ID photo and selfie before their first check-in.</label>
     <label>Insurance for a company under review<select name="under_review_insurance">
-      <% const uri = settings.under_review_insurance || 'submitted'; %>
+      <% const uri = settings.under_review_insurance || 'none'; %>
       <option value="verified" <%= uri === 'verified' ? 'selected' : '' %>>Must be verified by DSD ops before check-in</option>
       <option value="submitted" <%= uri === 'submitted' ? 'selected' : '' %>>A certificate uploaded and meeting the limits is enough until verified</option>
       <option value="none" <%= uri === 'none' ? 'selected' : '' %>>Not required until the company is approved</option>

@@ -15,7 +15,7 @@
       <div class="small right"><%= c.reps %> rep<%= c.reps === 1 ? '' : 's' %> · <%= c.visits %> visit<%= c.visits === 1 ? '' : 's' %> at <%= c.stores %> store<%= c.stores === 1 ? '' : 's' %> while in review<br>
         Insurance: <%= c.cois_verified ? c.cois_verified + ' verified' : '' %><%= c.cois_verified && c.cois_submitted ? ', ' : '' %><%= c.cois_submitted ? c.cois_submitted + ' to verify' : '' %><%= !c.cois_verified && !c.cois_submitted ? 'none on file' : '' %></div>
     </div>
-    <% if (c.cois_submitted && !c.cois_verified) { %><p class="small warning-text">Verify its insurance before approving. Once approved, unverified certificates no longer count and its reps would be blocked.</p><% } %>
+    <% if (!c.cois_verified) { %><p class="small warning-text">No verified insurance yet. Once approved, its reps need verified insurance to check in, so verify a certificate before approving.</p><% } %>
     <form method="post" action="/admin/vendors/<%= c.id %>/review" class="inline-form"><%- include('../partials/csrf') %>
       <button class="btn primary" name="action" value="approve">Approve company</button>
       <input name="note" placeholder="Note (optional; sent to the vendor if rejecting)">

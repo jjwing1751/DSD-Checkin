@@ -461,7 +461,7 @@ router.post('/admin/settings', ops, async (req, res) => {
   await set('max_company_override_days', Math.max(1, Math.min(90, Number(b.max_company_override_days) || 14)));
   await set('require_location', b.require_location === 'on');
   await set('under_review_checkin', b.under_review_checkin === 'on');
-  await set('under_review_insurance', ['verified', 'submitted', 'none'].includes(b.under_review_insurance) ? b.under_review_insurance : 'submitted');
+  await set('under_review_insurance', ['verified', 'submitted', 'none'].includes(b.under_review_insurance) ? b.under_review_insurance : 'none');
   await set('service_score_weights', {
     frequency: Number(b.w_frequency) || 0, on_time: Number(b.w_on_time) || 0, dwell: Number(b.w_dwell) || 0, coverage: Number(b.w_coverage) || 0,
   });
