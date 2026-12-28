@@ -24,6 +24,7 @@
   <p><a href="/login">Use a different email</a></p>
 <% } else { %>
   <h1>Staff sign in</h1>
+  <p class="muted"><strong><%= email %></strong> is a store or HQ staff account, so it signs in with a password. Vendor and field service reps never need a password: they sign in with their company email and a code. <a href="/login<%= next ? '?next=' + encodeURIComponent(next) : '' %>">Use a different email</a></p>
   <% if (error) { %><p class="error"><%= error %></p><% } %>
   <form method="post" action="/login/password">
     <%- include('partials/csrf') %>
@@ -32,7 +33,6 @@
     <label>Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
     <button class="btn primary block">Sign in</button>
   </form>
-  <p><a href="/login">Back</a></p>
 <% } %>
 </section>
 <%- include('partials/foot') %>
