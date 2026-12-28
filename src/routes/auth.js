@@ -153,7 +153,7 @@ router.post('/enroll', async (req, res) => {
   if (firstForCompany) {
     await alerts.raise({
       kind: 'vendor_request', severity: 'info', vendorCompanyId: company.id, audience: ['dsd_ops'],
-      message: `New vendor company request: ${company.name} (${domain}) from ${email}.`, dedupeKey: `vendor-req:${company.id}`,
+      message: `New vendor company enrolled, under review: ${company.name} (${domain}) from ${email}. Its reps can check in meanwhile.`, dedupeKey: `vendor-req:${company.id}`,
       email: await alerts.emailsFor({ roles: ['dsd_ops'] }),
     });
   }

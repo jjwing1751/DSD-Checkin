@@ -24,6 +24,7 @@
   <div class="stat"><span><%= n(total.no_check_out) %></span>No check-out (auto-closed)</div>
   <div class="stat"><span><%= n(total.in_store) %></span>In store now</div>
   <div class="stat"><span><%= n(total.blocked) %></span>Blocked at check-in</div>
+  <a class="stat" href="/reports/visits?<%= qs({ group: '', review: '1' }) %>"><span><%= n(total.under_review) %></span>Check-ins by vendors under review</a>
   <div class="stat"><span><%= total.avg_dwell_min == null ? '—' : total.avg_dwell_min + ' min' %></span>Avg time in store</div>
   <div class="stat"><span><%= storeDays.toFixed(1) %></span>Check-ins per store per day</div>
   <div class="stat"><span><%= n(total.vendors) %> / <%= n(total.reps) %></span>Vendors / reps</div>
@@ -34,7 +35,7 @@
 <table class="table">
 <thead><tr>
   <% g.cols.forEach(function(c) { %><th><%= colTitle[c] %></th><% }) %>
-  <th class="num">Check-ins</th><th class="bar-cell"></th><th class="num">Check-outs</th><th class="num">No check-out</th><th class="num">In store</th><th class="num">Blocked</th><th class="num">Warnings</th>
+  <th class="num">Check-ins</th><th class="bar-cell"></th><th class="num">Check-outs</th><th class="num">No check-out</th><th class="num">In store</th><th class="num">Blocked</th><th class="num">Warnings</th><th class="num" title="Check-ins made while the rep or company was under HQ review">Under review</th>
   <% if (!g.cols.includes('vendor')) { %><th class="num">Vendors</th><% } %><th class="num">Reps</th>
   <% if (!g.cols.includes('store')) { %><th class="num">Stores</th><% } %><th class="num">Avg dwell</th>
 </tr></thead>
@@ -56,17 +57,18 @@
   <td class="num"><%= r.in_store ? n(r.in_store) : '' %></td>
   <td class="num"><% if (r.blocked) { %><span class="error"><%= n(r.blocked) %></span><% } %></td>
   <td class="num"><%= r.warnings ? n(r.warnings) : '' %></td>
+  <td class="num"><%= r.under_review ? n(r.under_review) : '' %></td>
   <% if (!g.cols.includes('vendor')) { %><td class="num"><%= n(r.vendors) %></td><% } %><td class="num"><%= n(r.reps) %></td>
   <% if (!g.cols.includes('store')) { %><td class="num"><%= n(r.stores) %></td><% } %>
   <td class="num"><%= r.avg_dwell_min == null ? '' : r.avg_dwell_min + 'm' %></td>
 </tr>
 <% }) %>
-<% if (!rows.length) { %><tr><td colspan="14" class="muted">No check-ins in this range. Admin › Settings › Load test data adds sample visits.</td></tr><% } %>
+<% if (!rows.length) { %><tr><td colspan="15" class="muted">No check-ins in this range. Admin › Settings › Load test data adds sample visits.</td></tr><% } %>
 </tbody>
 <% if (rows.length) { %>
 <tfoot><tr>
   <td colspan="<%= g.cols.length %>">Total (<%= rows.length.toLocaleString('en-US') %> rows)</td>
-  <td class="num"><%= n(total.check_ins) %></td><td></td><td class="num"><%= n(total.check_outs) %></td><td class="num"><%= n(total.no_check_out) %></td><td class="num"><%= n(total.in_store) %></td><td class="num"><%= n(total.blocked) %></td><td class="num"><%= n(total.warnings) %></td>
+  <td class="num"><%= n(total.check_ins) %></td><td></td><td class="num"><%= n(total.check_outs) %></td><td class="num"><%= n(total.no_check_out) %></td><td class="num"><%= n(total.in_store) %></td><td class="num"><%= n(total.blocked) %></td><td class="num"><%= n(total.warnings) %></td><td class="num"><%= n(total.under_review) %></td>
   <% if (!g.cols.includes('vendor')) { %><td class="num"><%= n(total.vendors) %></td><% } %><td class="num"><%= n(total.reps) %></td>
   <% if (!g.cols.includes('store')) { %><td class="num"><%= n(total.stores) %></td><% } %><td class="num"><%= total.avg_dwell_min == null ? '' : total.avg_dwell_min + 'm' %></td>
 </tr></tfoot>

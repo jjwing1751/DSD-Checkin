@@ -1,4 +1,4 @@
-const { VISIT_TYPES, ROLES, WORK_TYPES, DAYS, COVERAGE_TYPES } = require('./constants');
+const { VISIT_TYPES, ROLES, WORK_TYPES, DAYS, COVERAGE_TYPES, REVIEW_FLAGS } = require('./constants');
 
 function fmtTime(ts, tz) {
   if (!ts) return '';
@@ -37,9 +37,9 @@ const STATUS_LABELS = {
   pending_approval: 'Waiting for receiver', blocked: 'Blocked', checked_in: 'In store', checked_out: 'Checked out',
   auto_closed: 'No check-out', denied: 'Denied', cancelled: 'Cancelled',
   expected: 'Expected', confirmed: 'Confirmed', moved: 'Moved', missed: 'Missed', completed: 'Completed',
-  pending_company: 'Waiting for company approval', pending_identity: 'Needs identity verification', identity_review: 'Identity in review',
-  active: 'Active', suspended: 'Suspended', removed: 'Removed', pending: 'Pending', submitted: 'Submitted', verified: 'Verified', rejected: 'Rejected',
+  pending_company: 'Waiting for company approval', pending_identity: 'Needs identity verification', identity_review: 'Under review',
+  active: 'Active', suspended: 'Suspended', removed: 'Removed', pending: 'Under review', submitted: 'Submitted', verified: 'Verified', rejected: 'Rejected',
 };
 const statusLabel = (s) => STATUS_LABELS[s] || s;
 
-module.exports = { VISIT_TYPES, ROLES, WORK_TYPES, DAYS, COVERAGE_TYPES, fmtTime, fmtDateTime, fmtDate, fmtClock, money, minutesBetween, dwell, statusLabel };
+module.exports = { REVIEW_FLAGS, VISIT_TYPES, ROLES, WORK_TYPES, DAYS, COVERAGE_TYPES, fmtTime, fmtDateTime, fmtDate, fmtClock, money, minutesBetween, dwell, statusLabel };

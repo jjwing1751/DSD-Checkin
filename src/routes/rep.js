@@ -7,6 +7,7 @@ const { audit } = require('../audit');
 const { requireRole, verifyCsrf } = require('../auth');
 const { flash, httpError } = require('../util');
 const { evaluateInsurance } = require('../checks');
+const review = require('../review');
 
 const router = express.Router();
 const repOnly = requireRole('rep', 'field_service', 'visitor');
@@ -20,12 +21,14 @@ router.get('/rep', repOnly, async (req, res) => {
   const recent = await db.many(
     `SELECT v.*, s.name AS store_name, s.timezone FROM visits v JOIN stores s ON s.id = v.store_id
       WHERE v.user_id = $1 ORDER BY v.requested_at DESC LIMIT 10`, [me.id]);
+  const reviewPolicy = await review.policy();
   let insurance = null;
   if (company) {
     const today = (await db.one(`SELECT current_date::text AS d`)).d;
-    insurance = await evaluateInsurance(company, me.role === 'field_service' ? 'field_service' : 'delivery', today);
+    const includeSubmitted = review.companyUnderReview(company) && reviewPolicy.allowCheckIn && reviewPolicy.insurance !== 'verified';
+    insurance = await evaluateInsurance(company, me.role === 'field_service' ? 'field_service' : 'delivery', today, { includeSubmitted });
   }
-  res.render('rep/home', { title: 'My visits', company, openVisit, recent, insurance });
+  res.render('rep/home', { title: 'My visits', company, openVisit, recent, insurance, reviewPolicy });
 });
 
 router.get('/rep/identity', repOnly, (req, res) => {
@@ -54,7 +57,8 @@ router.post('/rep/identity', repOnly, upload.images.fields([{ name: 'id_photo', 
   });
   const next = req.session.afterIdentity;
   delete req.session.afterIdentity;
-  flash(req, 'success', 'Thanks. Your ID is in review. You can check in once it is approved.');
+  const rp = await review.policy();
+  flash(req, 'success', rp.allowCheckIn ? 'Thanks. Your ID is under review at HQ. You can check in now; your visits are marked "under review" until it is approved.' : 'Thanks. Your ID is in review. You can check in once it is approved.');
   res.redirect(next || '/rep');
 });
 

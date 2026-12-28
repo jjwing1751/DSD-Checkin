@@ -6,6 +6,7 @@ const upload = require('../upload');
 const { audit } = require('../audit');
 const { requireLogin, requireRole, verifyCsrf, homePath } = require('../auth');
 const { evaluateCheckIn } = require('../checks');
+const { FLAG_LABELS } = require('../review');
 const { flash, intParam, httpError, toArray } = require('../util');
 const { VISIT_TYPES, VENDOR_ROLES, WORK_TYPES } = require('../constants');
 
@@ -81,8 +82,8 @@ router.post('/s/:token/checkin', repOnly, async (req, res) => {
     const r = await c.query(
       `INSERT INTO visits(user_id, vendor_company_id, store_id, expected_visit_id, visit_type, purpose, source, method, status,
                           check_in_lat, check_in_lng, check_in_accuracy_m, check_in_distance_m, location_ok,
-                          credential_result, insurance_status, hard_failures, soft_failures, check_in_at, expected_out_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
+                          credential_result, insurance_status, hard_failures, soft_failures, review_flags, check_in_at, expected_out_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$20,
                CASE WHEN $9 = 'checked_in' THEN now() END,
                CASE WHEN $9 = 'checked_in' THEN now() + make_interval(mins => $19) END)
        RETURNING *`,
@@ -91,7 +92,7 @@ router.post('/s/:token/checkin', repOnly, async (req, res) => {
         result.location.ok && !result.location.skipped ? 'qr_geofence' : 'qr', status,
         lat, lng, accuracy, result.location.distance_m, result.location.ok,
         JSON.stringify({ credentials: result.credentials, location: result.location }), JSON.stringify(result.insurance),
-        result.hard, result.soft, dwellMin]
+        result.hard, result.soft, dwellMin, result.reviewFlags]
     );
     const v = r.rows[0];
     if (expected) await c.query(`UPDATE expected_visits SET visit_id = $2, status = CASE WHEN $3 = 'checked_in' THEN 'completed' ELSE status END WHERE id = $1`, [expected.id, v.id, status]);
@@ -106,7 +107,15 @@ router.post('/s/:token/checkin', repOnly, async (req, res) => {
       audience: ['receiver', 'store_manager', 'dsd_ops'], message: `Check-in blocked at ${store.name}: ${who}. ${result.hard.join('; ')}`,
       dedupeKey: `block:${visit.id}`,
     });
-  } else if (result.soft.length) {
+  } else if (result.reviewFlags.length) {
+    // One alert per rep per day keeps the DSD ops feed readable; every visit is still flagged in reports.
+    await alerts.raise({
+      kind: 'under_review_checkin', severity: 'info', storeId: store.id, vendorCompanyId: company && company.id, visitId: visit.id, userId: me.id,
+      audience: ['dsd_ops'], message: `Checked in while under review at ${store.name}: ${who}. ${result.reviewFlags.map((f) => FLAG_LABELS[f]).join('; ')}.`,
+      dedupeKey: `review-checkin:${me.id}:${result.today}`,
+    });
+  }
+  if (status !== 'blocked' && result.soft.length) {
     await alerts.raise({
       kind: 'checkin_warning', severity: 'info', storeId: store.id, vendorCompanyId: company && company.id, visitId: visit.id,
       audience: ['store_manager', 'dsd_ops'], message: `Checked in with warnings at ${store.name}: ${who}. ${result.soft.join('; ')}`,

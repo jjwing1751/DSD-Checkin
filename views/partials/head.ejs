@@ -20,7 +20,7 @@
       const ops = ['dsd_ops','admin'].includes(user.role);
       if (ops) links.push(['/admin', 'Overview']);
       links.push(['/reports', 'Reports'], ['/reports/visits', 'Visit log'], ['/stores', 'Stores'], ['/merchant', 'Schedules'], ['/merchant/compliance', 'Compliance']);
-      if (ops) links.push(['/admin/vendors', 'Vendors'], ['/admin/identity', 'Identity review', 1], ['/admin/insurance', 'Insurance', 1], ['/admin/credentials', 'Credentials', 1], ['/admin/stores', 'Store setup', 1], ['/admin/users', 'Users', 1], ['/admin/audit', 'Audit trail', 1], ['/admin/settings', 'Settings', 1]);
+      if (ops) links.push(['/admin/review', 'Vendor review'], ['/admin/vendors', 'Vendors'], ['/admin/insurance', 'Insurance', 1], ['/admin/credentials', 'Credentials', 1], ['/admin/stores', 'Store setup', 1], ['/admin/users', 'Users', 1], ['/admin/audit', 'Audit trail', 1], ['/admin/settings', 'Settings', 1]);
     }
   }
   const isOn = function(href) { return path === href || (href !== '/rep' && href !== '/admin' && href !== '/reports' && path.indexOf(href + '/') === 0); };

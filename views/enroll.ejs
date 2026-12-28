@@ -3,7 +3,7 @@
   <h1>Create your account</h1>
   <p class="muted"><%= email %> is verified.</p>
   <% if (company) { %>
-    <p>You're joining <strong><%= company.name %></strong>.<% if (company.status !== 'active') { %> <span class="pill warn">Company pending approval</span><% } %></p>
+    <p>You're joining <strong><%= company.name %></strong>.<% if (company.status !== 'active') { %> <span class="pill warn">New company, under review</span><% } %></p>
   <% } else { %>
     <p class="flash warning">We don't recognize your company's email domain yet. Tell us about your company and DSD ops will review it. Your company needs a verified certificate of insurance before anyone can check in.</p>
   <% } %>

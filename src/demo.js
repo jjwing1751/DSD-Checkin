@@ -194,8 +194,44 @@ async function loadDemo() {
       SELECT v.id, (ARRAY['pull_up','reset','credit'])[1 + floor(random() * 3)::int]
         FROM visits v WHERE v.status = 'checked_out' AND v.visit_type IN ('delivery','merchandising') AND v.store_id = ANY($1) AND random() < 0.35`, [storeIds]);
   });
+  await loadUnderReview(storeIds);
   await generateExpectedVisits();
   return { stores: storeIds.length, vendors: vendors.length, visits: vis.status.length };
+}
+
+// A new vendor company and a new rep at an existing vendor, both still under HQ review, with a few
+// check-ins made while in review, so Admin > Vendor review and the "under review" flags have something to show.
+const PLACEHOLDER_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+async function loadUnderReview(storeIds) {
+  const c = await db.one(
+    `INSERT INTO vendor_companies(name, email_domains, categories, delivers_by_vehicle, status, requested_by_email, is_demo, created_at)
+     VALUES ('Windy City Kombucha', '{windycitykombucha.example}', '{beverage}', true, 'pending', 'nina@windycitykombucha.example', true, now() - interval '6 days')
+     RETURNING id`);
+  await db.q(`INSERT INTO insurance_policies(vendor_company_id, coverage_type, carrier, policy_number, per_occurrence, aggregate, additional_insured, effective_date, expiry_date, status)
+    VALUES ($1,'Commercial general liability','Example Mutual','CGL-WCK-1',1000000,2000000,true,current_date - 30,current_date + 335,'submitted')`, [c.id]);
+  const prairie = await db.one(`SELECT id FROM vendor_companies WHERE is_demo AND name = 'Prairie Snacks Co'`);
+  const people = [
+    ['nina@windycitykombucha.example', 'Nina Kovac', c.id, true, ['identity', 'company', 'insurance']],
+    ['sky@prairiesnacks.example', 'Sky Larsen', prairie && prairie.id, false, ['identity']],
+  ];
+  for (const [email, name, companyId, isAdmin, flags] of people) {
+    if (!companyId) continue;
+    const u = await db.one(
+      `INSERT INTO users(email, name, phone, role, vendor_company_id, is_vendor_admin, status, id_photo, id_photo_type, selfie, selfie_type, identity_submitted_at, is_demo)
+       VALUES ($1,$2,'312-555-0199','rep',$3,$4,'identity_review',$5,'image/png',$5,'image/png', now() - interval '5 days', true)
+       ON CONFLICT (email) DO NOTHING RETURNING id`, [email, name, companyId, isAdmin, PLACEHOLDER_PNG]);
+    if (!u) continue;
+    for (let d = 4; d >= 1; d--) {
+      const sid = storeIds[(d + (isAdmin ? 0 : 3)) % storeIds.length];
+      await db.q(
+        `INSERT INTO visits(user_id, vendor_company_id, store_id, visit_type, source, method, status, requested_at, check_in_at, expected_out_at, check_out_at,
+                            location_ok, check_in_distance_m, review_flags, insurance_status, credential_result)
+         SELECT $1, $2, $3, 'delivery', 'unscheduled', 'qr_geofence', 'checked_out', t, t, t + interval '1 hour', t + make_interval(mins => $5), true, 40, $6,
+                jsonb_build_object('compliant', false, 'unverified', true, 'demo', true), '{}'::jsonb
+           FROM (SELECT ((current_date - $4::int) + time '08:15') AT TIME ZONE 'America/Chicago' AS t) x`,
+        [u.id, companyId, sid, d, 25 + d * 5, flags]);
+    }
+  }
 }
 
 async function removeDemo() {
@@ -214,6 +250,7 @@ async function removeDemo() {
     await c.query('DELETE FROM insurance_overrides WHERE vendor_company_id = ANY($1)', [v]);
     await c.query('DELETE FROM credentials WHERE vendor_company_id = ANY($1) OR user_id = ANY($2)', [v, u]);
     await c.query('UPDATE users SET identity_verified_by = NULL WHERE identity_verified_by = ANY($1)', [u]);
+    await c.query('UPDATE vendor_companies SET reviewed_by = NULL WHERE reviewed_by = ANY($1)', [u]);
     await c.query('DELETE FROM users WHERE id = ANY($1)', [u]);
     await c.query('UPDATE users SET store_id = NULL WHERE store_id = ANY($1)', [s]);
     await c.query('DELETE FROM vendor_companies WHERE id = ANY($1)', [v]);

@@ -24,6 +24,7 @@
   <h1><%= user.name %></h1>
   <p class="pass-company"><%= v.company_name || 'Visitor' %></p>
   <p class="muted"><%= v.store_name %> · <%= VISIT_TYPES[v.visit_type] %></p>
+  <% if (ok && v.review_flags && v.review_flags.length) { %><p><span class="pill review">Under review</span></p><% } %>
   <% if (v.check_in_at) { %><p class="pass-time">In <%= fmtTime(v.check_in_at, v.timezone) %><% if (v.check_out_at) { %> · Out <%= fmtTime(v.check_out_at, v.timezone) %><% } %></p><% } %>
 </section>
 
@@ -31,6 +32,8 @@
   <section class="card attention"><p><strong>Check-in blocked.</strong> The store and DSD ops have been told.</p>
   <ul><% v.hard_failures.forEach(function(f) { %><li><%= f %></li><% }) %></ul>
   <p class="muted small">Fix the item above (or ask your company admin), then scan the poster again.</p></section>
+<% } else if (ok && v.review_flags && v.review_flags.length) { %>
+  <p class="muted small">You're checked in. Your <%= v.review_flags.includes('company') ? 'company is' : 'account is' %> still under review at HQ, so this visit is marked for their review.<%= v.soft_failures.length ? ' Also noted: ' + v.soft_failures.join('; ') : '' %></p>
 <% } else if (ok && v.soft_failures.length) { %>
   <p class="muted small">Recorded with a note: <%= v.soft_failures.join('; ') %></p>
 <% } %>
